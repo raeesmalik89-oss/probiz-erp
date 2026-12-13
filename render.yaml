@@ -16,9 +16,9 @@ services:
       # TEMPORARY testing login. CHANGE these before using real data —
       # edit the values here (or in the Render dashboard) and redeploy.
       - key: SEED_ADMIN_PASSWORD
-        value: "admin123"
+        sync: false
       - key: SEED_DEMO_PASSWORD
-        value: "demo123"
+        sync: false
       - key: DATABASE_URL
         sync: false
 
