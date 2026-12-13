@@ -129,6 +129,11 @@ c.alignment = WD_ALIGN_PARAGRAPH.CENTER
 r4 = c.add_run('Dr Muhammad Raees RPh\n0316-8818693  |  raees.malik89@gmail.com')
 r4.font.size = Pt(11); r4.font.color.rgb = RGBColor(0x1e,0x40,0xaf)
 
+upd = doc.add_paragraph()
+upd.alignment = WD_ALIGN_PARAGRAPH.CENTER
+r4b = upd.add_run('Updated December 2026 — hosting: Cloudflare Workers + Render (free) + Neon PostgreSQL')
+r4b.font.size = Pt(10); r4b.font.color.rgb = RGBColor(0x64,0x74,0x8b)
+
 doc.add_page_break()
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -144,7 +149,7 @@ toc = [
     ('5','Frontend — React','13'),
     ('6','Authentication System (JWT)','16'),
     ('7','SaaS Subscription System','18'),
-    ('8','Deployment — PythonAnywhere + Vercel','20'),
+    ('8','Deployment — Cloudflare Workers + Render + Neon','20'),
     ('9','How to Build a Similar ERP from Scratch','22'),
     ('PART B — SELLING THE SOFTWARE',''),
     ('10','SaaS Business Model Explained','26'),
@@ -208,12 +213,12 @@ tbl(
 )
 
 h2('1.2  Database — SQLite / PostgreSQL via SQLAlchemy')
-para('SQLite is used for development and small deployments. PostgreSQL for production scale.')
+para('SQLite is used for local development. Production runs on PostgreSQL 18, hosted free on Neon.')
 tbl(
     ['Tool','Purpose'],
     [
-        ['SQLite','Zero-config file database — perfect for single-tenant small business ERP'],
-        ['PostgreSQL','Production database for multi-tenant or high-traffic deployments'],
+        ['SQLite','Zero-config file database — used automatically on your PC when DATABASE_URL is not set'],
+        ['PostgreSQL (Neon)','Production database — Neon free plan, Postgres 18, AWS US West 2 (Oregon)'],
         ['SQLAlchemy','Python ORM — write Python classes instead of raw SQL'],
         ['Alembic','Database migration tool — safe schema changes without losing data'],
     ]
@@ -248,13 +253,15 @@ h2('1.5  Hosting — Zero Cost Stack')
 tbl(
     ['Service','What Runs There','Monthly Cost'],
     [
-        ['PythonAnywhere (Free)','FastAPI backend + SQLite database','Rs. 0 (free tier)'],
-        ['Vercel (Free)','React frontend — global CDN','Rs. 0 (free tier)'],
-        ['PythonAnywhere (Paid)','Upgraded backend for production clients','~$5/month'],
-        ['Vercel Pro','Custom domains, more bandwidth','~$20/month'],
+        ['Cloudflare Workers (Free)','React (Vite) frontend — probiz-erp.raees-malik89.workers.dev','Rs. 0'],
+        ['Render (Free web service)','FastAPI backend — probiz-erp-backend.onrender.com','Rs. 0'],
+        ['Neon (Free)','PostgreSQL 18 database (1 GB storage, scales to zero when idle)','Rs. 0'],
+        ['Render paid compute (optional)','Always-on backend, no cold starts (0.5c-512mb plan)','About $7/month (see render.com/pricing)'],
+        ['Neon paid plan (optional)','More storage and compute','Usage-based (see neon.tech/pricing)'],
     ]
 )
-note('Free tier is sufficient for a single client. Upgrade only when revenue justifies it.')
+note('The free stack is enough for demos and the first client. Free Render services sleep after ~15 minutes '
+     'idle and take ~50 seconds to wake; Neon also sleeps when idle. Upgrade only when revenue justifies it.')
 
 doc.add_page_break()
 
@@ -265,11 +272,12 @@ h1('2.  Project Folder Structure')
 para('Understanding where every file lives is essential before you build or modify anything.')
 
 h2('2.1  Root Structure')
-code('ProBiz-ERP/')
-code('  frontend/          <- React app (what users see in the browser)')
+code('probiz-erp/')
+code('  frontend/          <- React app (Vite) + wrangler.jsonc for Cloudflare Workers')
 code('  backend/           <- FastAPI Python app (the brain / API server)')
-code('  ProBiz_ERP_User_Manual.docx')
-code('  ProBiz_Technical_Doc.docx')
+code('  docs/              <- user manual, this guide, hosting summary, generators/')
+code('  render.yaml        <- Render Blueprint for the backend (no secrets inside)')
+code('  docker-compose.yml, .env.example, start-*.bat')
 
 h2('2.2  Backend Structure')
 code('backend/')
@@ -377,24 +385,26 @@ code('    # Relationship:')
 code('    category   = relationship("Category", back_populates="products")')
 
 h2('3.3  Adding a New Column to an Existing Table')
-para('If the app is already running with data, use ALTER TABLE (not create_all):')
-code('import sqlite3')
-code("conn = sqlite3.connect('/home/Raees1989/probiz/backend/probiz.db')")
-code("conn.execute('ALTER TABLE products ADD COLUMN new_field TEXT')")
-code('conn.commit()')
-code('conn.close()')
-para('Then add the same column to the Python model class in models.py, clear .pyc cache, and reload.')
+para('Schema changes are managed with Alembic (backend/alembic/). From the backend/ folder:')
+code('# 1. Add the column to the model class in models.py, then:')
+code('python -m alembic revision --autogenerate -m "add new_field to products"')
+code('# 2. Review the generated file in alembic/versions/, then apply it:')
+code('python -m alembic upgrade head')
+para('Alembic reads DATABASE_URL, so it changes whichever database that variable points to — set it to the '
+     'Neon connection string to migrate production, and take a pg_dump backup first.')
 
-h2('3.4  Two Databases Gotcha')
-para('PythonAnywhere has TWO database files. Only ONE is used by the web app:')
+h2('3.4  Which Database Is Used Where')
+para('The app picks its database from the DATABASE_URL environment variable:')
 tbl(
-    ['File','Used By','Notes'],
+    ['Environment','DATABASE_URL','Notes'],
     [
-        ['probiz.db','Web app (live)','Set in WSGI file via DATABASE_URL env var'],
-        ['probiz_erp.db','Not used','Default in config.py — IGNORE this file'],
+        ['Local PC','Not set','Falls back to SQLite file backend/probiz_erp.db (config.py default)'],
+        ['Docker Compose','Set from .env','Local PostgreSQL container'],
+        ['Production (Render)','Neon connection string','Set in Render -> probiz-erp-backend -> Environment (pooled Neon URL)'],
     ]
 )
-note('Always edit probiz.db. The WSGI file sets: os.environ["DATABASE_URL"] = "sqlite:////home/Raees1989/probiz/backend/probiz.db"')
+note('The production DATABASE_URL lives only in the Render dashboard — never in render.yaml or any file in GitHub. '
+     'database.py rewrites postgres:// and postgresql:// URLs to postgresql+psycopg2:// automatically.')
 
 doc.add_page_break()
 
@@ -434,7 +444,10 @@ code('from sqlalchemy.orm import sessionmaker')
 code('import os')
 code('')
 code('DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./probiz_erp.db")')
-code('engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})')
+code('if DATABASE_URL.startswith(("postgres://", "postgresql://")):   # Neon / Render URLs')
+code('    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL.split("://", 1)[1]')
+code('connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}')
+code('engine = create_engine(DATABASE_URL, connect_args=connect_args)')
 code('SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)')
 code('Base = declarative_base()')
 code('')
@@ -553,7 +566,8 @@ para('PrivateRoute checks if user is logged in. If not, redirects to /login.')
 
 h2('5.3  API Client (api/client.js)')
 para('All HTTP calls go through one Axios instance:')
-code("const API = axios.create({ baseURL: 'https://raees1989.pythonanywhere.com' })")
+code("const BASE_URL = process.env.REACT_APP_API_URL  // e.g. https://probiz-erp-backend.onrender.com")
+code("const API = axios.create({ baseURL: BASE_URL })")
 code('')
 code('// Auto-attach token to every request:')
 code("API.interceptors.request.use(config => {")
@@ -761,59 +775,93 @@ doc.add_page_break()
 # ════════════════════════════════════════════════════════════════════════════
 # 8. DEPLOYMENT
 # ════════════════════════════════════════════════════════════════════════════
-h1('8.  Deployment — PythonAnywhere + Vercel')
-
-h2('8.1  Backend Deployment (PythonAnywhere)')
+h1('8.  Deployment — Cloudflare Workers + Render + Neon')
+para('Production (since December 2026) runs entirely on free plans:')
 tbl(
-    ['What','Detail'],
+    ['Part','Where','Address / Name'],
     [
-        ['Server URL','https://raees1989.pythonanywhere.com'],
-        ['Files location','/home/Raees1989/probiz/backend/'],
-        ['Virtualenv','~/.virtualenvs/probizenv/'],
-        ['Database file','/home/Raees1989/probiz/backend/probiz.db'],
-        ['Web reload URL','https://www.pythonanywhere.com/user/Raees1989/webapps/'],
+        ['Frontend','Cloudflare Workers','https://probiz-erp.raees-malik89.workers.dev'],
+        ['Backend','Render web service (Free compute plan), Oregon','https://probiz-erp-backend.onrender.com'],
+        ['Database','Neon project probiz-erp, Postgres 18, AWS US West 2 (Oregon)','Database probiz_erp, role probiz_erp_owner'],
+        ['Code','GitHub raeesmalik89-oss/probiz-erp, branch master','Push to master = deploy'],
     ]
 )
-para('Steps to deploy a backend change:')
-numbered('Edit files locally (on your PC).')
-numbered('Connect to PythonAnywhere Bash console.')
-numbered('Edit the file directly on server (nano or vi), or upload via Files tab.')
-numbered('Clear .pyc cache: find ~/probiz/backend -name "*.pyc" -delete')
-numbered('Go to Web tab -> click Reload button.')
-note('After ANY Python file change you MUST clear .pyc cache AND reload the web app.')
 
-h2('8.2  WSGI File — The Critical Config')
-para('The WSGI file at /var/www/raees1989_pythonanywhere_com_wsgi.py tells PythonAnywhere how to run the app:')
-code("import sys, os")
-code("sys.path.insert(0, '/home/Raees1989/probiz/backend')")
-code("os.environ['DATABASE_URL'] = 'sqlite:////home/Raees1989/probiz/backend/probiz.db'")
-code("")
-code("_asgi_app = None")
-code("def application(environ, start_response):")
-code("    global _asgi_app")
-code("    if _asgi_app is None:")
-code("        from main import app")
-code("        import uvicorn")
-code("        _asgi_app = app")
-code("    ...")
+h2('8.1  Backend Deployment (Render)')
+para('The backend is defined by render.yaml (a Render Blueprint) and auto-deploys on every push to master.')
+numbered('Make and test the change locally.')
+numbered('Commit and push to master (or merge a pull request).')
+numbered('Render builds with: pip install -r requirements.txt')
+numbered("Render starts with: sh -c 'python seed.py && uvicorn main:app --host 0.0.0.0 --port $PORT'")
+numbered('Watch Render -> probiz-erp-backend -> Events/Logs until it says "Your service is live".')
+note('seed.py is safe to run on every start: on an existing database it prints "Database already seeded" '
+     'and only re-applies the SEED_ADMIN_PASSWORD / SEED_DEMO_PASSWORD values.')
 
-h2('8.3  Frontend Deployment (Vercel)')
-para('One command deploys the React app:')
-code('cd C:/Users/Acer/ProBiz-ERP/frontend')
-code('npx vercel --prod --yes --token "YOUR_VERCEL_TOKEN"')
-para('Vercel builds the React app and deploys to a global CDN. The live URL is:')
-code('https://probiz-erp-poru.vercel.app')
-para('Every deployment creates a new URL but also updates the main alias automatically.')
+h2('8.2  render.yaml — The Critical Config')
+para('render.yaml pins the backend to the free plan and keeps every secret out of GitHub:')
+code('services:')
+code('  - type: web')
+code('    name: probiz-erp-backend')
+code('    plan: free')
+code('    runtime: python')
+code('    rootDir: backend')
+code('    envVars:')
+code('      - key: SECRET_KEY')
+code('        generateValue: true')
+code('      - key: SEED_ADMIN_PASSWORD')
+code('        sync: false            # value set in Render dashboard only')
+code('      - key: SEED_DEMO_PASSWORD')
+code('        sync: false')
+code('      - key: DATABASE_URL')
+code('        sync: false            # Neon connection string, set in dashboard')
+note('Keep plan: free in render.yaml. If you change the compute plan in the Render dashboard, change render.yaml '
+     'too, or the next Blueprint sync will undo it. Never put passwords or connection strings in this file.')
+
+h2('8.3  Frontend Deployment (Cloudflare Workers)')
+para('The Vite build in frontend/dist is served as static assets with SPA routing (frontend/wrangler.jsonc). '
+     'It auto-deploys on push to master. To deploy by hand:')
+code('cd frontend')
+code('npm run build')
+code('npx wrangler deploy')
+para('The live URL is:')
+code('https://probiz-erp.raees-malik89.workers.dev')
 
 h2('8.4  Environment Variables')
 tbl(
     ['Variable','Where Set','Value'],
     [
-        ['DATABASE_URL','WSGI file (server)','sqlite:////home/Raees1989/probiz/backend/probiz.db'],
-        ['REACT_APP_API_URL','frontend/.env or Vercel','https://raees1989.pythonanywhere.com'],
-        ['SECRET_KEY','backend/config.py','Your long random secret string'],
+        ['DATABASE_URL','Render dashboard -> Environment','Neon pooled connection string (contains password — never commit)'],
+        ['SECRET_KEY','Render (generateValue in render.yaml)','Random value generated by Render'],
+        ['SEED_ADMIN_PASSWORD / SEED_DEMO_PASSWORD','Render dashboard -> Environment','Strong passwords (never the old defaults)'],
+        ['ALLOWED_ORIGINS','render.yaml','https://probiz-erp.raees-malik89.workers.dev, http://localhost:3000'],
+        ['DEBUG','render.yaml','"false" (hides /docs in production)'],
+        ['REACT_APP_API_URL','Frontend build / GitHub repo variable','https://probiz-erp-backend.onrender.com'],
     ]
 )
+
+h2('8.5  Database (Neon) — Backups and Restores')
+para('Use the PostgreSQL 18 command-line tools (installed on the PC with: winget install PostgreSQL.PostgreSQL.18). '
+     'For backups and restores use Neon\'s DIRECT connection string (Connect -> Connection pooling OFF); '
+     'the Render backend uses the POOLED one.')
+code("$db = 'postgresql://...paste from Neon...'")
+code('$db = $db.Trim()')
+code('# Backup')
+code('& "C:\\Program Files\\PostgreSQL\\18\\bin\\pg_dump.exe" $db -F c -f "$HOME\\Documents\\probiz-backup.dump"')
+code('# Check a backup')
+code('& "C:\\Program Files\\PostgreSQL\\18\\bin\\pg_restore.exe" --list "$HOME\\Documents\\probiz-backup.dump"')
+code('# Restore into an empty database')
+code('& "C:\\Program Files\\PostgreSQL\\18\\bin\\pg_restore.exe" --no-owner --no-privileges -d $db "$HOME\\Documents\\probiz-backup.dump"')
+code('# List tables (should show 21)')
+code('& "C:\\Program Files\\PostgreSQL\\18\\bin\\psql.exe" $db -c "\\dt"')
+note('Keep the Neon database on Postgres 18 so pg_dump 18 can back it up. If you reset the Neon password, '
+     'update DATABASE_URL in Render immediately.')
+
+h2('8.6  Keeping It Running (Checklist)')
+bullet('Before a demo: open the app a minute early — the free backend and Neon wake up in ~50 seconds.')
+bullet('Monthly: Render -> Billing should project $0; watch Free Instance Hours (750/month shared by all free services).')
+bullet('Monthly: check Neon usage stays within the free plan; take a fresh pg_dump and copy it to Google Drive/OneDrive.')
+bullet('Watch Render emails for "deploy failed", "suspended" or payment problems.')
+bullet('Crop or blur connection strings before sharing any screenshot.')
 
 doc.add_page_break()
 
@@ -865,12 +913,12 @@ numbered('Add demo request form on landing page.')
 numbered('Test trial expiry by setting trial_end to yesterday in the DB.')
 
 h2('9.6  Phase 6 — Deployment (Day 17)')
-numbered('Create PythonAnywhere free account.')
-numbered('Upload backend files to ~/myerp/backend/.')
-numbered('Set up virtualenv and install requirements.')
-numbered('Configure WSGI file.')
-numbered('Create Vercel account and deploy frontend with npx vercel --prod.')
-numbered('Test the live URL.')
+numbered('Push the code to a GitHub repository.')
+numbered('Create a free Neon project (Postgres 18, region near your backend) and copy its pooled connection string.')
+numbered('Add a render.yaml with plan: free and sync: false for every secret; create a Render Blueprint from the repo.')
+numbered('In Render -> Environment, set DATABASE_URL (Neon) and the seed passwords.')
+numbered('Deploy the frontend to Cloudflare Workers (npm run build, npx wrangler deploy) with REACT_APP_API_URL pointing at the Render URL.')
+numbered('Add the frontend URL to ALLOWED_ORIGINS and test the live URL.')
 
 h2('9.7  Adapting for Different Industries')
 tbl(
@@ -888,8 +936,9 @@ tbl(
 
 h2('9.8  Common Mistakes to Avoid')
 bullet('Unique constraint on barcodes — empty string "" violates uniqueness. Convert to null before saving.')
-bullet('Two database files on PythonAnywhere — always check WSGI file to find which DB is actually used.')
-bullet('.pyc cache — after any model change, always delete .pyc files before reloading.')
+bullet('Wrong database — check DATABASE_URL in Render; locally the app silently falls back to SQLite.')
+bullet('Secrets in Git — never commit passwords or connection strings; use sync: false in render.yaml.')
+bullet('Plan drift — a Blueprint sync re-applies render.yaml, so keep plan: free there as well as in the dashboard.')
 bullet('CORS errors — make sure allow_origins=["*"] in main.py during development.')
 bullet('Token key names — be consistent. Pick one name ("token" not "access_token") and use it everywhere.')
 bullet('Foreign key without data — always add None check before creating relationships.')
@@ -943,7 +992,8 @@ tbl(
         ['50 clients','Mix of all plans','Rs. 150,000+/month','Rs. 1.8M+/year'],
     ]
 )
-note('With PythonAnywhere free tier, hosting cost is near zero for the first 5-10 clients.')
+note('On the free Cloudflare + Render + Neon stack, hosting cost is Rs. 0 for demos and the first client; '
+     'budget roughly $7/month per always-on paid backend once clients depend on it.')
 
 doc.add_page_break()
 
@@ -1036,7 +1086,7 @@ bullet('"I am available on WhatsApp 24/7 — no call center, no ticket system."'
 h2('13.2  Free Demo Strategy')
 para('The free trial is your most powerful sales tool. The workflow:')
 numbered('Prospect hears about your ERP (WhatsApp, referral, LinkedIn, walk-in).')
-numbered('Give them the live demo URL: https://probiz-erp-poru.vercel.app')
+numbered('Give them the live demo URL: https://probiz-erp.raees-malik89.workers.dev (open it yourself a minute earlier so the free backend is awake).')
 numbered('They explore it for free for 14 days — no pressure.')
 numbered('After 3-4 days, follow up on WhatsApp: "How is the system? Any questions?"')
 numbered('Before trial ends, call or WhatsApp: "Your trial ends in 3 days — shall I activate your plan?"')
@@ -1077,8 +1127,9 @@ code('invoicing with pharmacist signature, accounts, and payroll.')
 code('')
 code('FREE 14-day trial — no installation, works on any browser.')
 code('')
-code('Live demo: https://probiz-erp-poru.vercel.app')
-code('Login: raees.malik89@gmail.com / admin123')
+code('Live demo: https://probiz-erp.raees-malik89.workers.dev')
+code('Demo login: sent on request (WhatsApp me)')
+note('Never publish the admin login. Share the demo (cashier) account privately, and change it after a campaign.')
 code('')
 code('Plans start from Rs. 2,500/month.')
 code('WhatsApp me for a free live walkthrough: 0316-8818693')
@@ -1092,7 +1143,7 @@ h1('14.  How to Onboard a New Client')
 para('When a client agrees to subscribe, follow this process:')
 
 h2('14.1  Option A — Shared Instance (Same Server)')
-para('The client uses the same PythonAnywhere server as your demo. Easiest to start with.')
+para('The client uses the same Render backend and Neon database as your demo. Easiest to start with.')
 numbered('Take payment.')
 numbered('Go to Settings on live app -> Subscription Management -> Activate their plan.')
 numbered('Change the company name in Settings to their pharmacy name.')
@@ -1102,15 +1153,17 @@ numbered('Train them for 1-2 hours (in person or WhatsApp video).')
 note('Limitation: all clients share the same database on the same server. Works for 5-10 clients.')
 
 h2('14.2  Option B — Dedicated Instance (Recommended for Paying Clients)')
-para('Each client gets their own PythonAnywhere account and database. More professional.')
-numbered('Create a new PythonAnywhere account for the client (use their business email).')
-numbered('Upload backend files to the new account.')
-numbered('Set up a new probiz.db with clean data.')
-numbered('Deploy frontend with the new backend URL as REACT_APP_API_URL.')
+para('Each client gets their own backend service and database. More professional.')
+numbered('Create a new Neon project (or a new database in your Neon project) for the client.')
+numbered('Create a new Render web service from the same repo, named for the client.')
+numbered('Set DATABASE_URL, SECRET_KEY, ALLOWED_ORIGINS and the seed passwords in its Environment.')
+numbered('Deploy a frontend (new Cloudflare Worker) with the new backend URL as REACT_APP_API_URL.')
 numbered('Create the superadmin login with the client\'s credentials.')
 numbered('Activate their subscription plan.')
 numbered('Train them and hand over.')
-para('Cost: PythonAnywhere free tier handles 1 web app per account — no extra hosting cost for basic plan clients.')
+para('Cost: free plans work for a trial, but a paying client should get a paid, always-on Render backend '
+     '(about $7/month) so the app never sleeps. Include this in the client\'s subscription price. '
+     'Free Render instance hours (750/month) are shared by all free services in the workspace.')
 
 h2('14.3  Data Migration')
 para('Most clients have data in Excel or handwritten registers:')
@@ -1200,11 +1253,11 @@ h2('16.3  Technical Scaling')
 tbl(
     ['When','Problem','Solution'],
     [
-        ['5+ clients on one server','Server gets slow','Upgrade PythonAnywhere to paid ($5/mo)'],
-        ['10+ clients','Data isolation concerns','Switch to separate DB per client (already designed for this)'],
+        ['First paying client','Free backend sleeps (~50 s cold start)','Move the backend to a paid Render compute plan (about $7/mo)'],
+        ['5+ clients on one server','Server gets slow','Larger Render compute plan; Neon paid plan if storage/compute limits are hit'],
+        ['10+ clients','Data isolation concerns','Separate Neon database per client (change DATABASE_URL only)'],
         ['50+ clients','Manual client setup is slow','Build admin panel to auto-provision new clients'],
-        ['100+ clients','SQLite limits','Migrate to PostgreSQL (change DATABASE_URL only)'],
-        ['500+ clients','PythonAnywhere not enough','Move to AWS/DigitalOcean with Docker containers'],
+        ['500+ clients','Managed free/low tiers not enough','Move to AWS/DigitalOcean with the existing Docker setup'],
     ]
 )
 
@@ -1212,7 +1265,8 @@ h2('16.4  Protecting Your Product')
 bullet('Clients do not see the source code — they only use the deployed web app.')
 bullet('Your competitive advantage is not the code — it is your support, local knowledge, and relationships.')
 bullet('Add a watermark or your branding to all printouts.')
-bullet('Backend is hosted on your PythonAnywhere account — client cannot copy the database logic.')
+bullet('Backend is hosted on your Render account and data on your Neon account — client cannot copy the database logic.')
+bullet('Keep the GitHub repository private if you sell the product commercially.')
 bullet('Consider trademarking "ProBiz ERP" once revenue justifies it.')
 
 h2('16.5  Building a Team')
@@ -1244,6 +1298,7 @@ r5 = c.add_run('Dr Muhammad Raees RPh  |  0316-8818693  |  raees.malik89@gmail.c
 r5.bold = True; r5.font.color.rgb = RGBColor(0x1e,0x40,0xaf); r5.font.size = Pt(12)
 
 # ── SAVE ──────────────────────────────────────────────────────────────────
-out = r'C:\Users\Acer\ProBiz-ERP\ProBiz_ERP_Technical_and_Sales_Guide.docx'
+import os
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ProBiz_ERP_Technical_and_Sales_Guide.docx')
 doc.save(out)
 print('Saved: ' + out)

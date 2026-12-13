@@ -28,7 +28,7 @@ and light/dark mode.
 | Frontend | React 18, Vite, React Router, Tailwind CSS 3, Recharts, Axios |
 | AI | Anthropic Claude (optional — "Ask MediCloud" assistant) |
 | Mobile | Capacitor (Android) |
-| Hosting | Cloudflare Workers (frontend), Render (backend + PostgreSQL) |
+| Hosting | Cloudflare Workers (frontend), Render free web service (backend), Neon (PostgreSQL 18) |
 | DevOps | Docker, Docker Compose, GitHub Actions (Android APK build) |
 
 ## Modules
@@ -137,7 +137,7 @@ python -m alembic stamp head
 | Variable | Purpose |
 |----------|---------|
 | `SECRET_KEY` | JWT signing key (required) |
-| `DATABASE_URL` | PostgreSQL connection (falls back to SQLite locally) |
+| `DATABASE_URL` | PostgreSQL connection (falls back to SQLite locally). In production: the Neon connection string, set in the Render dashboard |
 | `ALLOWED_ORIGINS` | Comma-separated front-end origins for CORS |
 | `SEED_ADMIN_PASSWORD`, `SEED_DEMO_PASSWORD` | Seed/boot login passwords |
 | `ANTHROPIC_API_KEY` | Enables the "Ask MediCloud" AI assistant (optional) |
@@ -151,15 +151,47 @@ Set the repository variable `REACT_APP_API_URL` to point the app at your backend
 
 ## Deployment
 
-Production runs the frontend on Cloudflare Workers and the backend + database on Render.
-Both auto-deploy on push to `master`.
+Production runs entirely on free plans: the frontend on Cloudflare Workers, the backend
+on a Render free web service, and the database on Neon (PostgreSQL 18, AWS US West 2 / Oregon).
+Frontend and backend auto-deploy on push to `master`.
 
 | Target | Config |
 |--------|--------|
 | Cloudflare Workers (frontend) | `frontend/wrangler.jsonc` |
-| Render (backend + PostgreSQL) | `render.yaml` |
+| Render (backend, `plan: free`) | `render.yaml` |
+| Neon (PostgreSQL) | `DATABASE_URL` in the Render dashboard |
 | Railway (alternative) | `backend/railway.toml`, `frontend/railway.toml` |
 | Vercel (alternative frontend) | `vercel.json`, `frontend/vercel.json` |
+
+**Secrets stay out of Git.** `render.yaml` uses `sync: false` for `DATABASE_URL`,
+`SEED_ADMIN_PASSWORD` and `SEED_DEMO_PASSWORD`; their values are set only in
+Render → probiz-erp-backend → Environment. Keep `plan: free` in `render.yaml`, or a
+Blueprint sync will undo a plan change made in the dashboard.
+
+### Free-plan behaviour
+
+- The Render free backend sleeps after ~15 minutes idle; the first request takes ~50 s.
+  Open the app a minute before a demo.
+- Neon also scales to zero when idle and wakes in about a second.
+- Render's 750 free instance hours per month are shared by all free services in the workspace.
+
+### Database backup and restore (Neon)
+
+Use the PostgreSQL 18 client tools (`winget install PostgreSQL.PostgreSQL.18`) and Neon's
+**direct** connection string (Connect → Connection pooling off). PowerShell:
+
+```powershell
+$db = 'postgresql://...paste from Neon...'; $db = $db.Trim()
+$bin = "C:\Program Files\PostgreSQL\18\bin"
+& "$bin\pg_dump.exe" $db -F c -f "$HOME\Documents\probiz-backup.dump"                       # backup
+& "$bin\pg_restore.exe" --list "$HOME\Documents\probiz-backup.dump"                          # check
+& "$bin\pg_restore.exe" --no-owner --no-privileges -d $db "$HOME\Documents\probiz-backup.dump"  # restore
+& "$bin\psql.exe" $db -c "\dt"                                                               # list tables
+```
+
+Take a fresh backup monthly and keep a copy in cloud storage. If you reset the Neon
+password, update `DATABASE_URL` in Render straight away. See
+`docs/ProBiz ERP Hosting Summary.docx` for the December 2026 move to this setup.
 
 ## Project structure
 
